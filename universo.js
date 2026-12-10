@@ -3720,7 +3720,10 @@ void main(){vec2 q=vW.xz*.7+vec2(uT*.025,uT*.012);float n=n2(q)*.55+n2(q*2.3+4.)
   const end=bc.getPointAt(1);const knot=new THREE.Mesh(new THREE.SphereGeometry(.03,16,12),graphite);knot.position.copy(end);knot.scale.set(1,.8,1);knot.userData.arr={k:'pop',o:7};root.add(knot);
   root.updateMatrixWorld(true);return root.localToWorld(end.clone())};
  /* ---- each creature's light on the graphite ---- */
- const light=(x,y,z,col,range,i=1.6)=>{const l=P.glow(col,i,range);l.position.set(x,y,z);scene.add(l);
+ /* the creatures' lights are made all at once, up front (dark, out of the way), and handed out as each creature arrives:
+    the number of lights never changes while the page runs, so no shader in the scene has to be rebuilt each time one comes */
+ const POOL=[];const prelight=n=>{for(let k=0;k<n;k++){const l=P.glow(0xffffff,0,1);l.position.set(0,-60,0);scene.add(l);POOL.push(l)}};
+ const light=(x,y,z,col,range,i=1.6)=>{let l=POOL.shift();if(l){l.color.set(col);l.intensity=i;l.distance=range;l.decay=2}else{l=P.glow(col,i,range);scene.add(l)}l.position.set(x,y,z);
   if(lights.length<16){LP[lights.length].set(x,y,z,Math.max(.8,range*.9));LC[lights.length].set(col);lights.push(l)}return l};
  const update=t=>{reedMeshes.forEach(m=>{m.rotation.z=.04*Math.sin(t*.7+m.userData.ph);m.rotation.x=.03*Math.sin(t*.5+m.userData.ph*1.3)});
   if(crownGroup)crownGroup.rotation.set(.006*Math.sin(t*.6),0,.008*Math.sin(t*.45));
@@ -3754,7 +3757,7 @@ void main(){vec2 q=vW.xz*.7+vec2(uT*.025,uT*.012);float n=n2(q)*.55+n2(q*2.3+4.)
  /* light mode: the glowing specks (foam, rings, ripples, bubbles) are added light on black; on white they become soft grey-blue marks */
  if(LT)scene.traverse(o=>{if((o.isMesh||o.isInstancedMesh)&&o.material&&o.material.isMeshStandardMaterial&&!padMeshes.includes(o)&&Math.abs(o.getWorldPosition(V()).y-PO.level)>.05)o.castShadow=true;   /* (the pads lie on the water: no shadow on the bed below) */
 const m=o.material;if(m&&!m.isShaderMaterial&&m.blending===THREE.AdditiveBlending){m.blending=THREE.NormalBlending;m.color&&m.color.set(0x93a5ba)}});
- return {wetTint:WT,landRise:RISE,riseAt,groundRise:GR,lakeLevel,shadowCaster,height,light,tree,update,levelAt,waveAt,washAt,seaS,pondR,terraceUp,addReflector,moveReflector,ripple,bubble,nudgeLily,flake,crownBox,foam:foamAt,pondLevel:PO.level,seaLevel:SE.level,
+ return {prelight,wetTint:WT,landRise:RISE,riseAt,groundRise:GR,lakeLevel,shadowCaster,height,light,tree,update,levelAt,waveAt,washAt,seaS,pondR,terraceUp,addReflector,moveReflector,ripple,bubble,nudgeLily,flake,crownBox,foam:foamAt,pondLevel:PO.level,seaLevel:SE.level,
   lily:{pos:V(LI.x,PO.level,LI.z),dir:lilyDir,turn:lilyTurn}}})();
 
 /* ===== the projects: ONE list drives everything — the list on the left, the bubbles, the creature sheets =====
@@ -4095,10 +4098,15 @@ const PAPER_T=`{float nz=sin(vO.x*7.3+vO.y*2.1)*sin(vO.y*6.1-vO.z*3.7+1.3)*sin(v
 const SMALL=['ranas','caballitos','colibries','abeja','libelula','ajolote','mariposas','carpintero'];   /* the small ones keep more of their warmth at rest, so they never vanish */
 const PAPER_S=`{float l_=dot(col,vec3(.299,.587,.114)),k_=smoothstep(.07,.22,l_)*smoothstep(.05,.16,max(col.r,max(col.g,col.b))-min(col.r,min(col.g,col.b)));col=mix(col,mix(col,vec3(.8+.18*smoothstep(.1,.9,l_))*vec3(1.,.995,.98),k_),uCold);}`;
 /* grow the creatures one by one, so the page shows progress instead of freezing */
-let i=0;const t0=performance.now();
-const next=()=>{if(i>=list.length){if(LT&&SIGNS_ON)SIGNQ.forEach(q=>SIGN(...q));const total=performance.now()-t0;log.push(['total',total]);window.__eco={log,ready:true};(LT?(ARR.on?0:(WAITOFF(),document.body.classList.add('ui-in'))):wait.remove());console.log('ECO ready',JSON.stringify(log));return}
+let i=0;const t0=performance.now();if(LT&&WORLD.prelight)WORLD.prelight(LAYOUT.filter(l=>l.glow&&list.includes(l.name)).length);
+/* once every creature is in (and every light), all their shaders are built in one go, while the page still says it is loading:
+   no creature then stalls the screen the moment it first appears */
+const PRECOMPILE=()=>{try{const hid=ARR.q.filter(a=>!a.g.visible);hid.forEach(a=>a.g.visible=true);R.compile(scene,cam);hid.forEach(a=>a.g.visible=false)}catch(e){console.warn('ECO precompile',e.message)}};
+const next=()=>{if(i>=list.length){if(LT&&SIGNS_ON)SIGNQ.forEach(q=>SIGN(...q));PRECOMPILE();const total=performance.now()-t0;log.push(['total',total]);window.__eco={log,ready:true};(LT?(ARR.on?0:(WAITOFF(),document.body.classList.add('ui-in'))):wait.remove());console.log('ECO ready',JSON.stringify(log));return}
  if(!LT)wait.textContent=`growing ${list[i]} · ${i+1}/${list.length}`;
- requestAnimationFrame(()=>setTimeout(async()=>{const c=await get(list[i]);log.push([list[i],Math.round(c.ms),c.baked?'baked':'built']);place(c);live.push(c);i++;next()},0))};
+ requestAnimationFrame(()=>setTimeout(async()=>{const c=await get(list[i]);log.push([list[i],Math.round(c.ms),c.baked?'baked':'built']);place(c);live.push(c);
+  if(LT&&ARR.on){const a=ARR.q.find(q=>q.c===c);if(a){a.g.visible=true;try{R.compile(scene,cam);if(R.initTexture)c.root.traverse(o=>[].concat(o.material||[]).forEach(m=>{for(const k of ['map','alphaMap','matcap','normalMap','emissiveMap'])if(m[k]&&m[k].isTexture)R.initTexture(m[k])}))}catch(e){}a.g.visible=false}}   /* (and its pictures sent to the graphics card) */   /* (its shaders built now, one creature at a time, while it is still hidden) */
+  i++;next()},0))};
 next();
 
 /* ---- bloom: a soft glow around what is bright (the creatures), so they seem to give off light. desktop only (a phone
