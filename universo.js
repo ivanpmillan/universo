@@ -4022,9 +4022,18 @@ const ARRIVE=(t)=>{if(!ARR.on)return;PERFF();
   try{R.compile(scene,cam)}catch(e){}
   /* the see-through version of every material that fades in (as each creature arrives, and later when a sheet sets one aside)
      is built now too: switching a material to transparent asks for a new shader, and the hedgehogs have many */
-  {const fl=[];ARR.q.forEach(a=>(a.fm||[]).forEach(f=>{if(f[1]==='op'&&!f[0].transparent)fl.push(f[0])}));fl.forEach(m=>{m.transparent=true;m.needsUpdate=true});try{R.compile(scene,cam)}catch(e){}fl.forEach(m=>{m.transparent=false;m.needsUpdate=true})}
-  /* and the shadows' own shaders: one unseen frame, everything in, drawn into a tiny target */
-  try{const rt=new THREE.WebGLRenderTarget(16,16),was=R.getRenderTarget();R.shadowMap.needsUpdate=true;R.setRenderTarget(rt);R.render(scene,cam);R.setRenderTarget(was);rt.dispose();R.shadowMap.needsUpdate=true}catch(e){}
+  {const fl=[];ARR.q.forEach(a=>(a.fm||[]).forEach(f=>{if(!f[0].transparent&&!fl.includes(f[0]))fl.push(f[0])}));fl.forEach(m=>{m.transparent=true;m.needsUpdate=true});try{R.compile(scene,cam)}catch(e){}fl.forEach(m=>{m.transparent=false;m.needsUpdate=true})}
+  /* and one unseen frame, drawn into a tiny target, with EVERYTHING in it: the land's furniture and the water too (they come up with the land),
+     and nothing left out for being off camera — so every shape is already on the graphics card and every shader (shadows included) already built
+     when the land rises; otherwise what was off camera was sent and built only as it came into view, a small jolt each time (the hedgehogs most) */
+  {const SH=[],FC=[];const show=o=>{if(o&&!o.visible){o.visible=true;SH.push(o)}};
+   ARR.rest.forEach(r=>show(r.o));ARR.water.forEach(w=>show(w[2]));
+   const CS=[],TR=[];scene.traverse(o=>{if(o.isMesh&&!o.castShadow){o.castShadow=true;CS.push(o)}const m=o.material;if(m&&!Array.isArray(m)&&m.colorWrite===false&&!m.transparent&&!TR.includes(m)){m.transparent=true;m.needsUpdate=true;TR.push(m)}});   /* (and every shadow a creature casts later — while flying it casts none, its parts only once drawn) */
+   const unc=o=>{if(o.frustumCulled){o.frustumCulled=false;FC.push(o)}};ARR.q.forEach(a=>a.g.traverse(unc));ARR.rest.forEach(r=>r.o.traverse(unc));ARR.water.forEach(w=>w[2]&&w[2].traverse(unc));scene.traverse(o=>{if(o.isMesh||o.isPoints||o.isLine)unc(o)});
+   try{R.compile(scene,cam)}catch(e){}TR.forEach(m=>{m.transparent=false;m.needsUpdate=true});   /* (the depth-only twins, as they are when their creature fades in, then as they are the rest of the time) */
+   try{R.compile(scene,cam)}catch(e){}
+   try{const rt=new THREE.WebGLRenderTarget(16,16),was=R.getRenderTarget();R.shadowMap.needsUpdate=true;R.setRenderTarget(rt);R.render(scene,cam);R.setRenderTarget(was);rt.dispose();R.shadowMap.needsUpdate=true}catch(e){}
+   FC.forEach(o=>o.frustumCulled=true);SH.forEach(o=>o.visible=false);CS.forEach(o=>o.castShadow=false)}
   HIDN.forEach(o=>o.visible=false);
   ARR.q.forEach(a=>a.g.visible=false);ARR.hid.forEach(h=>h.o.visible=false);ARR.t0=Infinity;if(PERF)PERF.t.arr=performance.now()-_r;return}   /* (all of this can take a while on a phone: the land waits for the loader to have finished and faded, and only then comes up — so it is seen rising) */
  if(ARR.t0===Infinity){if(ARR.go){ARR.t0=t+.12;if(PERF)PERF.t.rise=performance.now()}else{WORLD.landRise.value=-9;return}}
